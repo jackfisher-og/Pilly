@@ -1,0 +1,16 @@
+{
+  "uuid": "pilly@jackfisher",
+  "name": "Pilly",
+  "description": "Adds a pill-shaped notch below the top of the screen.",
+  "shell-version": [
+    "45",
+    "46",
+    "47",
+    "48",
+    "49",
+    "50",
+    "51"
+  ],
+  "url": "https://github.com/jackfisher-og/Pilly",
+  "version": 1
+}

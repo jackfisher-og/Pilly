@@ -1,0 +1,347 @@
+.pilly-notch {
+    font-family: "Roboto Flex", sans-serif;
+    padding: 0;
+    border-radius: 15px;
+    background-color: rgba(18, 18, 22, 0.94);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.32);
+    transition-duration: 200ms;
+}
+
+.pilly-clock,
+.pilly-expanded-time,
+.pilly-expanded-day,
+.pilly-expanded-date,
+.pilly-hud-label,
+.pilly-media-title,
+.pilly-media-time {
+    font-family: "Roboto Flex", sans-serif;
+}
+
+.pilly-notch.pilly-expanded {
+    border-radius: 24px;
+}
+
+/* Compact idle clock + charging */
+
+.pilly-idle {
+    padding: 0;
+}
+
+.pilly-idle.pilly-charging {
+    padding-left: 3px;
+    padding-right: 14px;
+}
+
+.pilly-battery {
+    width: 22px;
+    height: 22px;
+    min-width: 22px;
+    min-height: 22px;
+}
+
+.pilly-battery-ring {
+    width: 22px;
+    height: 22px;
+}
+
+.pilly-battery-icon {
+    icon-size: 12px;
+    color: #ffffff;
+}
+
+.pilly-clock {
+    color: #ffffff;
+    font-size: 10.5pt;
+    font-weight: bold;
+    letter-spacing: 0.4px;
+    text-align: center;
+    font-feature-settings: "tnum";
+}
+
+/* Compact idle media */
+
+.pilly-compact-media {
+    padding: 0 11px 0 7px;
+}
+
+.pilly-compact-media-icon {
+    icon-size: 18px;
+}
+
+.pilly-waveform {
+    width: 34px;
+    height: 18px;
+}
+
+/* Expanded carousel wrapper */
+
+.pilly-expanded-wrapper {
+    padding: 6px 0 6px 0;
+}
+
+.pilly-expanded-viewport {
+    margin: 0 8px;
+}
+
+.pilly-page-dots {
+    spacing: 5px;
+    padding-top: 2px;
+}
+
+.pilly-page-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 3px;
+    background-color: rgba(255, 255, 255, 0.25);
+}
+
+.pilly-page-dot.pilly-page-dot-active {
+    background-color: rgba(255, 255, 255, 0.90);
+}
+
+/* Expanded Time & Date page */
+
+.pilly-expanded-content {
+    padding: 0 12px;
+    spacing: 12px;
+}
+
+.pilly-expanded-time {
+    color: #ffffff;
+    font-size: 22pt;
+    font-weight: bold;
+    letter-spacing: 0.5px;
+    font-feature-settings: "tnum";
+}
+
+.pilly-tod-icon {
+    icon-size: 26px;
+}
+
+.pilly-tod-sunrise {
+    color: #fbbf24;
+}
+
+.pilly-tod-day {
+    color: #fde047;
+}
+
+.pilly-tod-sunset {
+    color: #fb923c;
+}
+
+.pilly-tod-night {
+    color: #a5b4fc;
+}
+
+.pilly-expanded-date-stack {
+    spacing: 2px;
+}
+
+.pilly-expanded-day {
+    color: #f8fafc;
+    font-size: 11pt;
+    font-weight: bold;
+}
+
+.pilly-expanded-date {
+    color: rgba(226, 232, 240, 0.78);
+    font-size: 9.5pt;
+    font-weight: normal;
+}
+
+/* Expanded Media page */
+
+.pilly-media-page {
+    padding: 4px 10px 0 10px;
+    spacing: 4px;
+}
+
+.pilly-media-header {
+    spacing: 8px;
+}
+
+.pilly-media-app-icon {
+    icon-size: 20px;
+}
+
+.pilly-media-title {
+    color: #ffffff;
+    font-size: 10pt;
+    font-weight: bold;
+}
+
+.pilly-media-track-row {
+    spacing: 8px;
+}
+
+.pilly-media-time {
+    color: rgba(226, 232, 240, 0.72);
+    font-size: 8pt;
+    font-feature-settings: "tnum";
+}
+
+.pilly-media-track-bar {
+    height: 14px;
+    min-width: 60px;
+}
+
+.pilly-media-controls {
+    spacing: 16px;
+    padding-top: 1px;
+}
+
+.pilly-media-btn {
+    width: 26px;
+    height: 26px;
+    border-radius: 13px;
+    background-color: transparent;
+    transition-duration: 120ms;
+}
+
+.pilly-media-btn:hover {
+    background-color: rgba(255, 255, 255, 0.14);
+}
+
+.pilly-media-btn-primary {
+    width: 28px;
+    height: 28px;
+    border-radius: 14px;
+    background-color: rgba(255, 255, 255, 0.14);
+}
+
+.pilly-media-btn-primary:hover {
+    background-color: rgba(255, 255, 255, 0.24);
+}
+
+.pilly-media-btn-icon {
+    icon-size: 14px;
+    color: #ffffff;
+}
+
+.pilly-media-play-icon {
+    icon-size: 15px;
+}
+
+/* Compact HUD views */
+
+.pilly-hud {
+    padding: 0 12px;
+    spacing: 7px;
+}
+
+.pilly-hud-icon {
+    icon-size: 14px;
+}
+
+.pilly-hud-bar {
+    height: 10px;
+    min-width: 48px;
+}
+
+.pilly-hud-label {
+    color: #f8fafc;
+    font-size: 9.5pt;
+    font-weight: bold;
+    letter-spacing: 0.2px;
+}
+
+.pilly-hud-label.pilly-hud-pct {
+    min-width: 34px;
+    text-align: right;
+    font-feature-settings: "tnum";
+}
+
+/* Colour-coded tones */
+
+.pilly-tone-amber {
+    border-color: rgba(251, 191, 36, 0.45);
+}
+.pilly-tone-amber .pilly-hud-icon {
+    color: #fbbf24;
+}
+
+.pilly-tone-sky {
+    border-color: rgba(56, 189, 248, 0.45);
+}
+.pilly-tone-sky .pilly-hud-icon {
+    color: #38bdf8;
+}
+
+.pilly-tone-red {
+    border-color: rgba(248, 113, 113, 0.50);
+}
+.pilly-tone-red .pilly-hud-icon {
+    color: #f87171;
+}
+
+.pilly-tone-rose {
+    border-color: rgba(251, 113, 133, 0.50);
+}
+.pilly-tone-rose .pilly-hud-icon {
+    color: #fb7185;
+}
+
+.pilly-tone-emerald {
+    border-color: rgba(52, 211, 153, 0.45);
+}
+.pilly-tone-emerald .pilly-hud-icon {
+    color: #34d399;
+}
+
+.pilly-tone-violet {
+    border-color: rgba(167, 139, 250, 0.48);
+}
+.pilly-tone-violet .pilly-hud-icon {
+    color: #a78bfa;
+}
+
+.pilly-tone-teal {
+    border-color: rgba(45, 212, 191, 0.45);
+}
+.pilly-tone-teal .pilly-hud-icon {
+    color: #2dd4bf;
+}
+
+.pilly-tone-blue {
+    border-color: rgba(96, 165, 250, 0.45);
+}
+.pilly-tone-blue .pilly-hud-icon {
+    color: #60a5fa;
+}
+
+.pilly-tone-indigo {
+    border-color: rgba(129, 140, 248, 0.48);
+}
+.pilly-tone-indigo .pilly-hud-icon {
+    color: #818cf8;
+}
+
+.pilly-tone-orange {
+    border-color: rgba(251, 146, 60, 0.48);
+}
+.pilly-tone-orange .pilly-hud-icon {
+    color: #fb923c;
+}
+
+.pilly-tone-green {
+    border-color: rgba(74, 222, 128, 0.45);
+}
+.pilly-tone-green .pilly-hud-icon {
+    color: #4ade80;
+}
+
+.pilly-tone-purple {
+    border-color: rgba(192, 132, 252, 0.48);
+}
+.pilly-tone-purple .pilly-hud-icon {
+    color: #c084fc;
+}
+
+.pilly-tone-muted {
+    border-color: rgba(148, 163, 184, 0.30);
+}
+.pilly-tone-muted .pilly-hud-icon {
+    color: #94a3b8;
+}
