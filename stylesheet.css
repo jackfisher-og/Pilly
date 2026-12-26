@@ -13,6 +13,8 @@
 .pilly-expanded-day,
 .pilly-expanded-date,
 .pilly-hud-label,
+.pilly-notif-compact-title,
+.pilly-notif-compact-body,
 .pilly-media-title,
 .pilly-media-time,
 .pilly-hub,
@@ -32,6 +34,10 @@
 .pilly-hub-action-pill,
 .pilly-hub-scratch-entry {
     font-family: "Roboto Flex", sans-serif;
+}
+
+.pilly-notch.pilly-notif-open {
+    border-radius: 20px;
 }
 
 .pilly-notch.pilly-expanded {
@@ -92,6 +98,34 @@
 .pilly-waveform {
     width: 34px;
     height: 18px;
+}
+
+/* Compact notification display */
+
+.pilly-notif-compact {
+    padding: 0 14px 0 10px;
+    spacing: 10px;
+}
+
+.pilly-notif-compact-icon {
+    icon-size: 22px;
+    color: #ffffff;
+}
+
+.pilly-notif-compact-text {
+    spacing: 1px;
+}
+
+.pilly-notif-compact-title {
+    color: #ffffff;
+    font-size: 8.5pt;
+    font-weight: bold;
+}
+
+.pilly-notif-compact-body {
+    color: rgba(226, 232, 240, 0.78);
+    font-size: 8pt;
+    font-weight: normal;
 }
 
 /* Expanded carousel wrapper */

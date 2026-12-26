@@ -1285,6 +1285,11 @@ export class UtilitiesHub {
         return card;
     }
 
+    refreshNotifications() {
+        if (this._isOpen)
+            this._renderNotifications();
+    }
+
     _bindMessageTray() {
         if (!Main.messageTray)
             return;

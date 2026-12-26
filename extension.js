@@ -6,6 +6,7 @@ import GnomeDesktop from 'gi://GnomeDesktop';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {UtilitiesHub} from './hub.js';
 import {MediaController} from './media.js';
@@ -18,6 +19,8 @@ const TOP_GAP_PX = 4;
 // Logical dimensions of the compact pill, hover-expanded card, and clicked utilities hub.
 const COMPACT_WIDTH_PX = 180;
 const COMPACT_HEIGHT_PX = 30;
+const NOTIF_WIDTH_PX = 310;
+const NOTIF_HEIGHT_PX = 40;
 const EXPANDED_WIDTH_PX = 340;
 const EXPANDED_HEIGHT_PX = 104;
 const HUB_WIDTH_PX = 700;
@@ -25,6 +28,8 @@ const HUB_HEIGHT_PX = 440;
 const EXPAND_ANIMATION_MS = 200;
 const PAGE_SLIDE_ANIMATION_MS = 220;
 const HOVER_LEAVE_DELAY_MS = 120;
+const NOTIF_DURATION_MS = 4000;
+const NOTIF_LEAVE_HIDE_MS = 600;
 
 // Scroll thresholds for swapping expanded views via mouse wheel or trackpad.
 const SMOOTH_SCROLL_THRESHOLD = 0.6;
@@ -149,6 +154,30 @@ function ordinalSuffix(day) {
     }
 }
 
+function resolveNotificationIcon(source, notification) {
+    try {
+        const appIcon = source?.app?.get_icon?.() ?? source?.app?.get_app_info?.()?.get_icon?.();
+        if (appIcon)
+            return appIcon;
+    } catch {
+        // Fall through
+    }
+    if (source?.icon)
+        return source.icon;
+    if (notification?.gicon)
+        return notification.gicon;
+    if (source?.iconName)
+        return Gio.ThemedIcon.new_from_names([source.iconName, 'preferences-system-notifications-symbolic']);
+    return Gio.ThemedIcon.new_from_names(['preferences-system-notifications-symbolic']);
+}
+
+function lookupSettingsSchema(schemaId) {
+    const source = Gio.SettingsSchemaSource.get_default();
+    if (!source?.lookup(schemaId, true))
+        return null;
+    return new Gio.Settings({schema_id: schemaId});
+}
+
 function formatDuration(us) {
     const totalSec = Math.max(0, Math.floor(us / 1_000_000));
     const hours = Math.floor(totalSec / 3600);
@@ -167,7 +196,21 @@ export default class PillyExtension extends Extension {
         this._isCharging = false;
         this._isExpanded = false;
         this._isHubOpen = false;
+        this._isNotifShowing = false;
         this._activeExpandedPage = 'time';
+        this._showDateInPill = false;
+        this._settings = this.getSettings();
+        this._showDateInPill = this._settings.get_boolean('show-date-in-pill');
+        this._connect(this._settings, 'changed::show-date-in-pill', () => {
+            this._showDateInPill = this._settings.get_boolean('show-date-in-pill');
+            this._updateClock();
+        });
+        this._notifSettings = lookupSettingsSchema('org.gnome.desktop.notifications');
+        this._notifTimeoutId = 0;
+        this._notifSources = new Map();
+        this._seenNotifications = new WeakSet();
+        this._activeNotification = null;
+        this._activeNotifSource = null;
         this._hudTimeoutId = 0;
         this._hoverLeaveTimeoutId = 0;
         this._mediaTickId = 0;
@@ -196,6 +239,7 @@ export default class PillyExtension extends Extension {
         };
 
         this._hideDateMenu();
+        this._hideNativeBanners();
         this._overrideOsdWindowManager();
         this._buildPill();
 
@@ -254,16 +298,25 @@ export default class PillyExtension extends Extension {
             this._trackBar?.queue_repaint();
         });
 
+        this._initNotificationWatcher();
         this._applyPillGeometry('compact', false);
     }
 
     disable() {
-        for (const key of ['_hudTimeoutId', '_hoverLeaveTimeoutId', '_mediaTickId', '_scrollResetTimeoutId']) {
+        for (const key of [
+            '_hudTimeoutId',
+            '_hoverLeaveTimeoutId',
+            '_mediaTickId',
+            '_scrollResetTimeoutId',
+            '_notifTimeoutId',
+        ]) {
             if (this[key]) {
                 GLib.Source.remove(this[key]);
                 this[key] = 0;
             }
         }
+
+        this._destroyNotificationWatcher();
 
         if (this._hub) {
             this._hub.destroy();
@@ -290,9 +343,21 @@ export default class PillyExtension extends Extension {
         this._signals = [];
 
         this._restoreOsdWindowManager();
+        this._restoreNativeBanners();
         this._restoreDateMenu();
 
         this._clock = null;
+        this._settings = null;
+        this._notifSettings = null;
+        this._showDateInPill = false;
+        this._activeNotification = null;
+        this._activeNotifSource = null;
+        this._seenNotifications = null;
+        this._notifBox = null;
+        this._notifIcon = null;
+        this._notifTitleLabel = null;
+        this._notifBodyLabel = null;
+        this._isNotifShowing = false;
         this._idleLayer = null;
         this._clockIdleBox = null;
         this._mediaIdleBox = null;
@@ -357,12 +422,58 @@ export default class PillyExtension extends Extension {
         });
 
         this._buildIdleLayer();
+        this._buildNotifLayer();
         this._buildExpandedLayer();
         this._buildHudLayer();
 
         this._pill.add_child(this._idleLayer);
+        this._pill.add_child(this._notifBox);
         this._pill.add_child(this._expandedWrapper);
         this._pill.add_child(this._hudBox);
+    }
+
+    _buildNotifLayer() {
+        this._notifBox = new St.BoxLayout({
+            style_class: 'pilly-notif-compact',
+            x_expand: true,
+            y_expand: true,
+            x_align: Clutter.ActorAlign.FILL,
+            y_align: Clutter.ActorAlign.CENTER,
+            clip_to_allocation: true,
+            visible: false,
+        });
+
+        this._notifIcon = new St.Icon({
+            style_class: 'pilly-notif-compact-icon',
+            x_align: Clutter.ActorAlign.START,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._notifBox.add_child(this._notifIcon);
+
+        const textStack = new St.BoxLayout({
+            style_class: 'pilly-notif-compact-text',
+            orientation: Clutter.Orientation.VERTICAL,
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+
+        this._notifTitleLabel = new St.Label({
+            style_class: 'pilly-notif-compact-title',
+            x_expand: true,
+            x_align: Clutter.ActorAlign.FILL,
+        });
+        this._notifTitleLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        textStack.add_child(this._notifTitleLabel);
+
+        this._notifBodyLabel = new St.Label({
+            style_class: 'pilly-notif-compact-body',
+            x_expand: true,
+            x_align: Clutter.ActorAlign.FILL,
+        });
+        this._notifBodyLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        textStack.add_child(this._notifBodyLabel);
+
+        this._notifBox.add_child(textStack);
     }
 
     _buildIdleLayer() {
@@ -747,6 +858,7 @@ export default class PillyExtension extends Extension {
             this._mediaState?.isPlaying &&
             !this._isExpanded &&
             !this._isHubOpen &&
+            !this._isNotifShowing &&
             !this._hudBox?.visible
         );
 
@@ -996,12 +1108,30 @@ export default class PillyExtension extends Extension {
             return 'hub';
         if (this._isExpanded)
             return 'expanded';
+        if (this._isNotifShowing)
+            return 'notif';
         return 'compact';
     }
 
     _onPillClick(event) {
         if (event.get_button() !== Clutter.BUTTON_PRIMARY)
             return Clutter.EVENT_PROPAGATE;
+
+        // Clicking a compact notification opens/activates it and dismisses the pill view.
+        if (this._isNotifShowing) {
+            const notif = this._activeNotification;
+            const source = this._activeNotifSource;
+            this._hideCompactNotification();
+            try {
+                if (typeof notif?.activate === 'function')
+                    notif.activate();
+                else
+                    source?.open?.();
+            } catch {
+                // Ignore already-disposed notifications
+            }
+            return Clutter.EVENT_STOP;
+        }
 
         // Clicking the hover-expanded pill when NOT on the audio control view opens the utilities grid.
         if (this._isExpanded && !this._isHubOpen && this._activeExpandedPage !== 'media') {
@@ -1124,6 +1254,18 @@ export default class PillyExtension extends Extension {
             this._hoverLeaveTimeoutId = 0;
         }
 
+        if (this._isNotifShowing) {
+            if (this._pill.hover) {
+                if (this._notifTimeoutId) {
+                    GLib.Source.remove(this._notifTimeoutId);
+                    this._notifTimeoutId = 0;
+                }
+            } else {
+                this._scheduleNotifHide(NOTIF_LEAVE_HIDE_MS);
+            }
+            return;
+        }
+
         if (this._pill.hover) {
             if (this._hudBox?.visible)
                 return;
@@ -1191,6 +1333,9 @@ export default class PillyExtension extends Extension {
 
         if (this._isExpanded)
             this._setExpanded(false);
+
+        if (this._isNotifShowing)
+            this._hideCompactNotification(false);
 
         if (this._activeToneClass)
             this._pill.remove_style_class_name(this._activeToneClass);
@@ -1345,6 +1490,216 @@ export default class PillyExtension extends Extension {
         cr.$dispose();
     }
 
+    // --- Compact Notifications ---
+
+    _hideNativeBanners() {
+        const bannerBin = Main.messageTray?._bannerBin;
+        if (!bannerBin)
+            return;
+
+        this._bannerBin = bannerBin;
+        this._bannerBinWasVisible = bannerBin.visible;
+        bannerBin.hide();
+
+        this._connect(bannerBin, 'notify::visible', () => {
+            if (bannerBin.visible)
+                bannerBin.hide();
+        });
+    }
+
+    _restoreNativeBanners() {
+        if (!this._bannerBin)
+            return;
+        if (this._bannerBinWasVisible)
+            this._bannerBin.show();
+        this._bannerBin = null;
+        this._bannerBinWasVisible = null;
+    }
+
+    _initNotificationWatcher() {
+        if (!Main.messageTray)
+            return;
+
+        // Mark existing notifications as seen so nothing pops up on extension enable
+        for (const source of Main.messageTray.getSources?.() ?? []) {
+            for (const notif of source?.notifications ?? []) {
+                if (notif)
+                    this._seenNotifications.add(notif);
+            }
+            this._watchNotifSource(source, false);
+        }
+
+        this._connect(Main.messageTray, 'source-added', (_tray, source) => {
+            this._watchNotifSource(source, true);
+        });
+        this._connect(Main.messageTray, 'source-removed', (_tray, source) => {
+            this._unwatchNotifSource(source);
+        });
+    }
+
+    _destroyNotificationWatcher() {
+        if (!this._notifSources)
+            return;
+        for (const [source, ids] of this._notifSources.entries()) {
+            try {
+                if (ids.notifAddedId)
+                    source.disconnect(ids.notifAddedId);
+                if (ids.destroyId)
+                    source.disconnect(ids.destroyId);
+            } catch {
+                // Source may already be disposed
+            }
+        }
+        this._notifSources.clear();
+    }
+
+    _watchNotifSource(source, checkExisting) {
+        if (!source || !this._notifSources || this._notifSources.has(source))
+            return;
+
+        const notifAddedId = source.connect('notification-added', (_src, notification) => {
+            this._onIncomingNotification(source, notification);
+        });
+        const destroyId = source.connect('destroy', () => {
+            this._unwatchNotifSource(source);
+        });
+        this._notifSources.set(source, {notifAddedId, destroyId});
+
+        if (checkExisting) {
+            for (const notif of source.notifications ?? []) {
+                if (notif && !this._seenNotifications?.has(notif) && !notif.acknowledged)
+                    this._onIncomingNotification(source, notif);
+            }
+        }
+    }
+
+    _unwatchNotifSource(source) {
+        const ids = this._notifSources?.get(source);
+        if (!ids)
+            return;
+        this._notifSources.delete(source);
+        try {
+            if (ids.notifAddedId)
+                source.disconnect(ids.notifAddedId);
+            if (ids.destroyId)
+                source.disconnect(ids.destroyId);
+        } catch {
+            // Source already disposed
+        }
+    }
+
+    _onIncomingNotification(source, notification) {
+        if (!notification || !this._pill || this._seenNotifications?.has(notification))
+            return;
+        this._seenNotifications?.add(notification);
+
+        this._hub?.refreshNotifications();
+
+        if (this._isHubOpen)
+            return;
+
+        // Respect Do Not Disturb unless urgency is CRITICAL
+        const showBanners = this._notifSettings
+            ? this._notifSettings.get_boolean('show-banners')
+            : true;
+        if (!showBanners && notification.urgency !== MessageTray.Urgency.CRITICAL)
+            return;
+
+        this._showCompactNotification(source, notification);
+    }
+
+    _showCompactNotification(source, notification) {
+        if (!this._pill || !this._notifBox)
+            return;
+
+        if (this._notifTimeoutId) {
+            GLib.Source.remove(this._notifTimeoutId);
+            this._notifTimeoutId = 0;
+        }
+        if (this._hudTimeoutId) {
+            GLib.Source.remove(this._hudTimeoutId);
+            this._hudTimeoutId = 0;
+        }
+        if (this._activeToneClass) {
+            this._pill.remove_style_class_name(this._activeToneClass);
+            this._activeToneClass = null;
+        }
+        if (this._isExpanded) {
+            this._isExpanded = false;
+            this._pill.remove_style_class_name('pilly-expanded');
+            this._expandedWrapper.remove_all_transitions();
+            this._expandedWrapper.visible = false;
+        }
+
+        this._activeNotification = notification;
+        this._activeNotifSource = source;
+        this._isNotifShowing = true;
+
+        this._notifIcon.gicon = resolveNotificationIcon(source, notification);
+
+        const titleText = (notification.title || source?.title || 'Notification').trim();
+        const bodyText = (notification.body || '').replace(/\s+/g, ' ').trim();
+        this._notifTitleLabel.text = titleText;
+        this._notifBodyLabel.text = bodyText;
+        this._notifBodyLabel.visible = bodyText.length > 0;
+
+        this._idleLayer.visible = false;
+        this._hudBox.visible = false;
+        this._pill.add_style_class_name('pilly-notif-open');
+
+        this._notifBox.remove_all_transitions();
+        this._notifBox.opacity = 0;
+        this._notifBox.visible = true;
+
+        this._applyPillGeometry('notif', true);
+        this._notifBox.ease({
+            opacity: 255,
+            duration: EXPAND_ANIMATION_MS,
+            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+        });
+
+        this._syncWaveformCapture();
+        this._syncMediaTick();
+        this._scheduleNotifHide(NOTIF_DURATION_MS);
+    }
+
+    _scheduleNotifHide(delayMs) {
+        if (this._notifTimeoutId) {
+            GLib.Source.remove(this._notifTimeoutId);
+            this._notifTimeoutId = 0;
+        }
+        this._notifTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delayMs, () => {
+            this._notifTimeoutId = 0;
+            this._hideCompactNotification(true);
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _hideCompactNotification(animateToCompact = true) {
+        if (this._notifTimeoutId) {
+            GLib.Source.remove(this._notifTimeoutId);
+            this._notifTimeoutId = 0;
+        }
+
+        this._isNotifShowing = false;
+        this._activeNotification = null;
+        this._activeNotifSource = null;
+
+        if (!this._pill || !this._notifBox)
+            return;
+
+        this._pill.remove_style_class_name('pilly-notif-open');
+        this._notifBox.remove_all_transitions();
+        this._notifBox.visible = false;
+
+        if (animateToCompact && !this._isHubOpen && !this._hudBox?.visible) {
+            this._updateCompactIdleMode();
+            this._idleLayer.visible = true;
+            this._applyPillGeometry('compact', true);
+            this._syncWaveformCapture();
+        }
+    }
+
     // --- Native OSD & DateMenu Overrides ---
 
     _overrideOsdWindowManager() {
@@ -1459,8 +1814,14 @@ export default class PillyExtension extends Extension {
         const now = GLib.DateTime.new_now_local();
         const timeStr = now.format('%H:%M') ?? '';
 
-        if (this._clockLabel)
-            this._clockLabel.text = timeStr;
+        if (this._clockLabel) {
+            if (this._showDateInPill) {
+                const shortDate = now.format('%-d %b') ?? '';
+                this._clockLabel.text = shortDate ? `${shortDate} · ${timeStr}` : timeStr;
+            } else {
+                this._clockLabel.text = timeStr;
+            }
+        }
 
         if (this._expandedTimeLabel)
             this._expandedTimeLabel.text = timeStr;
@@ -1503,7 +1864,10 @@ export default class PillyExtension extends Extension {
         const scaleFactor = St.ThemeContext.get_for_stage(global.stage).scale_factor;
         let logicalW = COMPACT_WIDTH_PX;
         let logicalH = COMPACT_HEIGHT_PX;
-        if (mode === 'expanded') {
+        if (mode === 'notif') {
+            logicalW = Math.min(NOTIF_WIDTH_PX, Math.max(220, Math.floor(monitor.width / scaleFactor) - 32));
+            logicalH = NOTIF_HEIGHT_PX;
+        } else if (mode === 'expanded') {
             logicalW = EXPANDED_WIDTH_PX;
             logicalH = EXPANDED_HEIGHT_PX;
         } else if (mode === 'hub') {

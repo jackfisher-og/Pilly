@@ -11,6 +11,7 @@
     "50",
     "51"
   ],
+  "settings-schema": "org.gnome.shell.extensions.pilly",
   "url": "https://github.com/jackfisher-og/Pilly",
   "version": 1
 }

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.pilly" path="/org/gnome/shell/extensions/pilly/">
+    <key name="show-date-in-pill" type="b">
+      <default>false</default>
+      <summary>Show date in collapsed pill</summary>
+      <description>Display the current date alongside the 24-hour time in the collapsed pill.</description>
+    </key>
+  </schema>
+</schemalist>

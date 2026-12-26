@@ -67,7 +67,17 @@ def load_uuid() -> str:
     return data["uuid"]
 
 
+def compile_schemas() -> None:
+    schemas_dir = REPO_DIR / "schemas"
+    if not schemas_dir.is_dir():
+        return
+    compiler = shutil.which("glib-compile-schemas")
+    if compiler:
+        subprocess.run([compiler, str(schemas_dir)], check=True)
+
+
 def install_link(uuid: str) -> Path:
+    compile_schemas()
     EXTENSIONS_DIR.mkdir(parents=True, exist_ok=True)
     target = EXTENSIONS_DIR / uuid
 
@@ -243,6 +253,7 @@ def cmd_logs(_args: argparse.Namespace) -> int:
 
 
 def cmd_pack(_args: argparse.Namespace) -> int:
+    compile_schemas()
     gnome_extensions = require_host_tool("gnome-extensions")
     return subprocess.run(
         [
