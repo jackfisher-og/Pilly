@@ -252,6 +252,7 @@ def cmd_pack(_args: argparse.Namespace) -> int:
             "--extra-source=monitors.js",
             "--extra-source=media.js",
             "--extra-source=waveform.js",
+            "--extra-source=hub.js",
             "--extra-source=icons",
             str(REPO_DIR),
         ],

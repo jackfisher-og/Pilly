@@ -81,27 +81,91 @@ function unpackVariant(value) {
     return value;
 }
 
-function resolveAppIcon(desktopEntry, identity, busName) {
+function extractAppIcon(app) {
+    if (!app)
+        return null;
+    try {
+        const icon = app.get_icon?.() ?? app.get_app_info()?.get_icon() ?? null;
+        if (icon)
+            return icon;
+    } catch {
+        // Ignore and try fallback
+    }
+    try {
+        return app.get_app_info()?.get_icon() ?? null;
+    } catch {
+        return null;
+    }
+}
+
+function getParentPid(pid) {
+    try {
+        const file = Gio.File.new_for_path(`/proc/${pid}/status`);
+        const [ok, contents] = file.load_contents(null);
+        if (!ok)
+            return 0;
+        const text = new TextDecoder('utf-8').decode(contents);
+        const match = text.match(/^PPid:\s*(\d+)/m);
+        return match ? parseInt(match[1], 10) : 0;
+    } catch {
+        return 0;
+    }
+}
+
+function resolveAppByPid(pid) {
+    if (!pid || pid <= 1)
+        return null;
+
+    const tracker = Shell.WindowTracker.get_default();
+    let cur = pid;
+    for (let depth = 0; depth < 5 && cur > 1; depth++) {
+        const app = tracker.get_app_from_pid(cur);
+        if (app) {
+            const icon = extractAppIcon(app);
+            if (icon)
+                return icon;
+        }
+        const parent = getParentPid(cur);
+        if (!parent || parent === cur)
+            break;
+        cur = parent;
+    }
+    return null;
+}
+
+function resolveAppIcon(desktopEntry, identity, busName, pid = 0) {
+    // 1. Exact PID -> running window app match (most reliable for browsers & Flatpaks)
+    if (pid > 1) {
+        const pidIcon = resolveAppByPid(pid);
+        if (pidIcon)
+            return pidIcon;
+    }
+
     const appSys = Shell.AppSystem.get_default();
 
     const tryLookup = id => {
         if (!id)
             return null;
-        const withExt = id.endsWith('.desktop') ? id : `${id}.desktop`;
+        const clean = id.trim();
+        if (!clean)
+            return null;
+        const withExt = clean.endsWith('.desktop') ? clean : `${clean}.desktop`;
         const app =
             appSys.lookup_app(withExt) ||
-            appSys.lookup_heuristic_basename(withExt) ||
-            appSys.lookup_app(withExt.toLowerCase());
-        return app?.get_app_info()?.get_icon() ?? null;
+            appSys.lookup_heuristic_basename?.(withExt) ||
+            appSys.lookup_app(withExt.toLowerCase()) ||
+            appSys.lookup_heuristic_basename?.(withExt.toLowerCase());
+        return extractAppIcon(app);
     };
 
+    // 2. Direct lookup via DesktopEntry
     if (desktopEntry) {
         const icon = tryLookup(desktopEntry);
         if (icon)
             return icon;
     }
 
-    // Extract player name from e.g. org.mpris.MediaPlayer2.firefox.instance_1_2
+    // 3. Direct lookup via bus name suffix (e.g. org.mpris.MediaPlayer2.firefox.instance_1_2)
     const suffix = busName.startsWith(MPRIS_PREFIX)
         ? busName.slice(MPRIS_PREFIX.length).split('.')[0]
         : '';
@@ -112,23 +176,49 @@ function resolveAppIcon(desktopEntry, identity, busName) {
             return icon;
     }
 
+    // 4. Match against currently running apps (handling Chromium-family browsers too)
     const needles = [desktopEntry, identity, suffix]
-        .filter(Boolean)
-        .map(s => s.toLowerCase());
+        .filter(s => typeof s === 'string' && s.trim().length > 0)
+        .map(s => s.trim().toLowerCase());
+
+    if (suffix.toLowerCase() === 'chromium')
+        needles.push('chrome', 'brave', 'vivaldi', 'edge', 'opera', 'helium');
 
     if (needles.length > 0) {
         for (const app of appSys.get_running()) {
             const appId = (app.get_id() || '').toLowerCase();
             const appName = (app.get_name() || '').toLowerCase();
-            if (needles.some(n => appId.includes(n) || appName.includes(n) || n.includes(appName))) {
-                const icon = app.get_app_info()?.get_icon();
+            const matched = needles.some(n =>
+                (appId && appId.includes(n)) ||
+                (appName && (appName.includes(n) || n.includes(appName)))
+            );
+            if (matched) {
+                const icon = extractAppIcon(app);
                 if (icon)
                     return icon;
             }
         }
     }
 
-    return Gio.ThemedIcon.new_from_names(FALLBACK_ICON_NAMES);
+    // 5. Search installed .desktop entries (catches Flatpak reverse-DNS IDs like com.spotify.Client.desktop)
+    for (const query of [desktopEntry, identity, suffix]) {
+        if (!query || query.trim().length < 2)
+            continue;
+        try {
+            const groups = Shell.AppSystem.search(query.trim());
+            for (const group of groups) {
+                for (const desktopId of group) {
+                    const icon = extractAppIcon(appSys.lookup_app(desktopId));
+                    if (icon)
+                        return icon;
+                }
+            }
+        } catch {
+            // Continue to next strategy
+        }
+    }
+
+    return null;
 }
 
 class MprisPlayer {
@@ -151,11 +241,16 @@ class MprisPlayer {
         this.canPlay = false;
         this.canPause = false;
         this.canSeek = false;
+        this._pid = 0;
+        this._hasResolvedAppIcon = false;
         this.appIcon = Gio.ThemedIcon.new_from_names(FALLBACK_ICON_NAMES);
         this.lastActivityUs = 0;
 
         this._basePositionUs = 0;
         this._baseTimestampUs = GLib.get_monotonic_time();
+
+        this._resolvePid();
+        this._refreshAppIcon();
 
         this._rootProxy = new MprisRootProxy(
             Gio.DBus.session,
@@ -234,12 +329,49 @@ class MprisPlayer {
         this._signals.push({obj, id, isDbusSignal: false});
     }
 
+    _resolvePid() {
+        Gio.DBus.session.call(
+            DBUS_NAME,
+            DBUS_PATH,
+            DBUS_NAME,
+            'GetConnectionUnixProcessID',
+            new GLib.Variant('(s)', [this.busName]),
+            new GLib.VariantType('(u)'),
+            Gio.DBusCallFlags.NONE,
+            1500,
+            this._cancellable,
+            (conn, res) => {
+                if (this._destroyed)
+                    return;
+                try {
+                    const reply = conn.call_finish(res);
+                    const [pid] = reply.deepUnpack();
+                    this._pid = Number(pid) || 0;
+                    if (this._refreshAppIcon())
+                        this._onChange?.(this);
+                } catch {
+                    // Ignore if PID unavailable
+                }
+            }
+        );
+    }
+
+    _refreshAppIcon() {
+        const resolved = resolveAppIcon(this.desktopEntry, this.identity, this.busName, this._pid);
+        if (resolved) {
+            this.appIcon = resolved;
+            this._hasResolvedAppIcon = true;
+            return true;
+        }
+        return false;
+    }
+
     _readRootProps() {
         if (!this._rootProxy)
             return;
         this.identity = this._rootProxy.Identity || '';
         this.desktopEntry = this._rootProxy.DesktopEntry || '';
-        this.appIcon = resolveAppIcon(this.desktopEntry, this.identity, this.busName);
+        this._refreshAppIcon();
     }
 
     _readPlayerProps() {
@@ -276,6 +408,9 @@ class MprisPlayer {
 
         const rawLen = meta['mpris:length'];
         this.lengthUs = Math.max(0, Number(rawLen) || 0);
+
+        if (!this._hasResolvedAppIcon)
+            this._refreshAppIcon();
 
         if (this.playbackStatus === 'Playing') {
             this.lastActivityUs = GLib.get_monotonic_time();

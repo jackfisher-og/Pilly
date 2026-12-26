@@ -4,7 +4,7 @@
     border-radius: 15px;
     background-color: rgba(18, 18, 22, 0.94);
     border: 1px solid rgba(255, 255, 255, 0.12);
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.32);
+    box-shadow: none;
     transition-duration: 200ms;
 }
 
@@ -14,12 +14,32 @@
 .pilly-expanded-date,
 .pilly-hud-label,
 .pilly-media-title,
-.pilly-media-time {
+.pilly-media-time,
+.pilly-hub,
+.pilly-hub-card-title,
+.pilly-hub-big-time,
+.pilly-hub-day,
+.pilly-hub-date,
+.pilly-hub-meta-badge,
+.pilly-hub-media-title,
+.pilly-hub-media-artist,
+.pilly-hub-cal-month-btn,
+.pilly-hub-cal-dow,
+.pilly-hub-cal-day,
+.pilly-hub-row-label,
+.pilly-hub-notif-body,
+.pilly-hub-empty-label,
+.pilly-hub-action-pill,
+.pilly-hub-scratch-entry {
     font-family: "Roboto Flex", sans-serif;
 }
 
 .pilly-notch.pilly-expanded {
     border-radius: 24px;
+}
+
+.pilly-notch.pilly-hub-open {
+    border-radius: 26px;
 }
 
 /* Compact idle clock + charging */
@@ -344,4 +364,276 @@
 }
 .pilly-tone-muted .pilly-hud-icon {
     color: #94a3b8;
+}
+
+/* Utilities Hub (clicked expanded grid) */
+
+.pilly-hub {
+    padding: 14px;
+}
+
+.pilly-hub-card {
+    background-color: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 16px;
+    padding: 10px 12px;
+    spacing: 6px;
+}
+
+.pilly-hub-card-focused {
+    border-color: rgba(56, 189, 248, 0.55);
+}
+
+.pilly-hub-card-header {
+    spacing: 6px;
+}
+
+.pilly-hub-card-icon {
+    icon-size: 13px;
+    color: rgba(226, 232, 240, 0.78);
+}
+
+.pilly-hub-card-title {
+    color: rgba(248, 250, 252, 0.85);
+    font-size: 8.5pt;
+    font-weight: bold;
+    letter-spacing: 0.25px;
+}
+
+.pilly-hub-mini-btn {
+    width: 20px;
+    height: 20px;
+    border-radius: 10px;
+    background-color: transparent;
+    transition-duration: 120ms;
+}
+
+.pilly-hub-mini-btn:hover {
+    background-color: rgba(255, 255, 255, 0.14);
+}
+
+.pilly-hub-mini-icon {
+    icon-size: 11px;
+    color: rgba(226, 232, 240, 0.82);
+}
+
+.pilly-hub-action-pill {
+    padding: 2px 7px;
+    border-radius: 9px;
+    background-color: rgba(255, 255, 255, 0.10);
+    color: #f8fafc;
+    font-size: 7.5pt;
+    font-weight: bold;
+    transition-duration: 120ms;
+}
+
+.pilly-hub-action-pill:hover {
+    background-color: rgba(255, 255, 255, 0.20);
+}
+
+/* Hub: Date & Time */
+
+.pilly-hub-datetime-body {
+    spacing: 2px;
+}
+
+.pilly-hub-clock-row {
+    spacing: 8px;
+}
+
+.pilly-hub-big-time {
+    color: #ffffff;
+    font-size: 24pt;
+    font-weight: bold;
+    font-feature-settings: "tnum";
+}
+
+.pilly-hub-tod-icon {
+    icon-size: 26px;
+}
+
+.pilly-hub-day {
+    color: #f8fafc;
+    font-size: 11pt;
+    font-weight: bold;
+}
+
+.pilly-hub-date {
+    color: rgba(226, 232, 240, 0.72);
+    font-size: 8.5pt;
+}
+
+.pilly-hub-meta-badge {
+    margin-top: 4px;
+    padding: 2px 8px;
+    border-radius: 8px;
+    background-color: rgba(52, 199, 89, 0.18);
+    color: #4ade80;
+    font-size: 7.5pt;
+    font-weight: bold;
+    font-feature-settings: "tnum";
+}
+
+/* Hub: Media Controls */
+
+.pilly-hub-media-body {
+    spacing: 6px;
+}
+
+.pilly-hub-media-info {
+    spacing: 8px;
+}
+
+.pilly-hub-media-app-icon {
+    icon-size: 24px;
+}
+
+.pilly-hub-media-title {
+    color: #ffffff;
+    font-size: 9.5pt;
+    font-weight: bold;
+}
+
+.pilly-hub-media-artist {
+    color: rgba(226, 232, 240, 0.68);
+    font-size: 8pt;
+}
+
+.pilly-hub-media-controls {
+    spacing: 12px;
+}
+
+/* Hub: Calendar */
+
+.pilly-hub-cal-month-btn {
+    padding: 1px 5px;
+    border-radius: 6px;
+    color: #f8fafc;
+    font-size: 7.5pt;
+    font-weight: bold;
+}
+
+.pilly-hub-cal-month-btn:hover {
+    background-color: rgba(255, 255, 255, 0.12);
+}
+
+.pilly-hub-cal-grid {
+    padding-top: 2px;
+}
+
+.pilly-hub-cal-dow {
+    color: rgba(148, 163, 184, 0.85);
+    font-size: 7pt;
+    font-weight: bold;
+}
+
+.pilly-hub-cal-cell {
+    width: 20px;
+    height: 20px;
+    min-width: 20px;
+    min-height: 20px;
+    border-radius: 10px;
+}
+
+.pilly-hub-cal-cell-today {
+    background-color: #38bdf8;
+}
+
+.pilly-hub-cal-day {
+    color: #f1f5f9;
+    font-size: 7.5pt;
+    font-feature-settings: "tnum";
+    text-align: center;
+}
+
+.pilly-hub-cal-day-muted {
+    color: rgba(148, 163, 184, 0.38);
+}
+
+.pilly-hub-cal-day-today {
+    color: #0f172a;
+    font-weight: bold;
+}
+
+/* Hub: Lists (File Shelf & Notification Centre) */
+
+.pilly-hub-scroll {
+    padding-right: 2px;
+}
+
+.pilly-hub-list {
+    spacing: 4px;
+}
+
+.pilly-hub-row {
+    background-color: rgba(255, 255, 255, 0.04);
+    border-radius: 9px;
+    padding: 3px 5px;
+    spacing: 4px;
+}
+
+.pilly-hub-row:hover {
+    background-color: rgba(255, 255, 255, 0.09);
+}
+
+.pilly-hub-row-main {
+    padding: 1px 2px;
+}
+
+.pilly-hub-row-inner {
+    spacing: 6px;
+}
+
+.pilly-hub-row-icon {
+    icon-size: 15px;
+    color: #e2e8f0;
+}
+
+.pilly-hub-row-label {
+    color: #f8fafc;
+    font-size: 8.5pt;
+    font-weight: bold;
+}
+
+.pilly-hub-notif-body {
+    color: rgba(203, 213, 225, 0.72);
+    font-size: 7.5pt;
+}
+
+.pilly-hub-dnd-active {
+    background-color: rgba(192, 132, 252, 0.24);
+}
+
+.pilly-hub-dnd-active .pilly-hub-mini-icon {
+    color: #c084fc;
+}
+
+/* Hub: Scratch Pad */
+
+.pilly-hub-scratch-entry {
+    background-color: transparent;
+    border: none;
+    color: #f1f5f9;
+    caret-color: #38bdf8;
+    font-size: 8.5pt;
+    padding: 2px 0;
+}
+
+.pilly-hub-empty {
+    spacing: 6px;
+}
+
+.pilly-hub-empty-icon {
+    icon-size: 22px;
+    color: rgba(148, 163, 184, 0.50);
+}
+
+.pilly-hub-empty-label {
+    color: rgba(148, 163, 184, 0.72);
+    font-size: 8pt;
+}
+
+.pilly-hub-empty-inline {
+    padding-top: 26px;
+    text-align: center;
 }

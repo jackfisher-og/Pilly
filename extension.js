@@ -7,6 +7,7 @@ import Pango from 'gi://Pango';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+import {UtilitiesHub} from './hub.js';
 import {MediaController} from './media.js';
 import {SystemMonitors} from './monitors.js';
 import {AudioWaveformMonitor} from './waveform.js';
@@ -14,11 +15,13 @@ import {AudioWaveformMonitor} from './waveform.js';
 // Vertical gap between the top edge of the screen and the pill.
 const TOP_GAP_PX = 4;
 
-// Logical dimensions of the compact pill and hover-expanded rounded rectangle.
+// Logical dimensions of the compact pill, hover-expanded card, and clicked utilities hub.
 const COMPACT_WIDTH_PX = 180;
 const COMPACT_HEIGHT_PX = 30;
 const EXPANDED_WIDTH_PX = 340;
 const EXPANDED_HEIGHT_PX = 104;
+const HUB_WIDTH_PX = 700;
+const HUB_HEIGHT_PX = 440;
 const EXPAND_ANIMATION_MS = 200;
 const PAGE_SLIDE_ANIMATION_MS = 220;
 const HOVER_LEAVE_DELAY_MS = 120;
@@ -163,6 +166,7 @@ export default class PillyExtension extends Extension {
         this._batteryPercentage = 0;
         this._isCharging = false;
         this._isExpanded = false;
+        this._isHubOpen = false;
         this._activeExpandedPage = 'time';
         this._hudTimeoutId = 0;
         this._hoverLeaveTimeoutId = 0;
@@ -212,6 +216,19 @@ export default class PillyExtension extends Extension {
 
         this._media = new MediaController(state => this._onMediaChanged(state));
 
+        this._hub = new UtilitiesHub({
+            extensionPath: this.path,
+            mediaController: this._media,
+            getBatteryState: () => ({
+                isCharging: this._isCharging,
+                percentage: this._batteryPercentage,
+            }),
+            getTimeOfDayMeta: hour => timeOfDayMeta(hour),
+            onRequestClose: () => this._setHubOpen(false),
+        });
+        this._pill.add_child(this._hub.actor);
+        this._updateClock();
+
         this._monitors = new SystemMonitors({
             extensionPath: this.path,
             onBatteryChange: state => this._updateBattery(state),
@@ -223,20 +240,21 @@ export default class PillyExtension extends Extension {
 
         this._connect(this._pill, 'notify::hover', () => this._onHoverChanged());
         this._connect(this._pill, 'scroll-event', (_actor, event) => this._onScrollEvent(event));
+        this._connect(this._pill, 'button-press-event', (_actor, event) => this._onPillClick(event));
         this._connect(Main.layoutManager, 'monitors-changed', () => {
-            this._applyPillGeometry(this._isExpanded, false);
+            this._applyPillGeometry(this._currentVisualMode(), false);
         });
 
         const themeContext = St.ThemeContext.get_for_stage(global.stage);
         this._connect(themeContext, 'notify::scale-factor', () => {
-            this._applyPillGeometry(this._isExpanded, false);
+            this._applyPillGeometry(this._currentVisualMode(), false);
             this._batteryRing?.queue_repaint();
             this._hudBar?.queue_repaint();
             this._waveformArea?.queue_repaint();
             this._trackBar?.queue_repaint();
         });
 
-        this._applyPillGeometry(false, false);
+        this._applyPillGeometry('compact', false);
     }
 
     disable() {
@@ -245,6 +263,11 @@ export default class PillyExtension extends Extension {
                 GLib.Source.remove(this[key]);
                 this[key] = 0;
             }
+        }
+
+        if (this._hub) {
+            this._hub.destroy();
+            this._hub = null;
         }
 
         if (this._waveformMonitor) {
@@ -308,6 +331,7 @@ export default class PillyExtension extends Extension {
         this._batteryPercentage = 0;
         this._isCharging = false;
         this._isExpanded = false;
+        this._isHubOpen = false;
 
         if (this._pill) {
             this._pill.remove_all_transitions();
@@ -700,8 +724,9 @@ export default class PillyExtension extends Extension {
         this._updatePageDots();
         this._syncMediaTick();
         this._syncWaveformCapture();
+        this._hub?.updateMedia(state);
 
-        if (this._isExpanded && this._activeExpandedPage === 'media' && !state.available)
+        if (this._isExpanded && !this._isHubOpen && this._activeExpandedPage === 'media' && !state.available)
             this._switchExpandedPage('time', -1, true);
     }
 
@@ -721,6 +746,7 @@ export default class PillyExtension extends Extension {
         const shouldCapture = Boolean(
             this._mediaState?.isPlaying &&
             !this._isExpanded &&
+            !this._isHubOpen &&
             !this._hudBox?.visible
         );
 
@@ -733,6 +759,7 @@ export default class PillyExtension extends Extension {
     _syncMediaTick() {
         const shouldTick = Boolean(
             this._isExpanded &&
+            !this._isHubOpen &&
             this._activeExpandedPage === 'media' &&
             this._mediaState?.isPlaying
         );
@@ -964,8 +991,75 @@ export default class PillyExtension extends Extension {
         });
     }
 
+    _currentVisualMode() {
+        if (this._isHubOpen)
+            return 'hub';
+        if (this._isExpanded)
+            return 'expanded';
+        return 'compact';
+    }
+
+    _onPillClick(event) {
+        if (event.get_button() !== Clutter.BUTTON_PRIMARY)
+            return Clutter.EVENT_PROPAGATE;
+
+        // Clicking the hover-expanded pill when NOT on the audio control view opens the utilities grid.
+        if (this._isExpanded && !this._isHubOpen && this._activeExpandedPage !== 'media') {
+            this._setHubOpen(true);
+            return Clutter.EVENT_STOP;
+        }
+
+        return Clutter.EVENT_PROPAGATE;
+    }
+
+    _setHubOpen(open) {
+        if (!this._pill || !this._hub)
+            return;
+        if (this._isHubOpen === open)
+            return;
+
+        if (this._hoverLeaveTimeoutId) {
+            GLib.Source.remove(this._hoverLeaveTimeoutId);
+            this._hoverLeaveTimeoutId = 0;
+        }
+
+        this._isHubOpen = open;
+
+        if (open) {
+            this._isExpanded = false;
+            this._pill.remove_style_class_name('pilly-expanded');
+            this._pill.add_style_class_name('pilly-hub-open');
+            this._idleLayer.visible = false;
+            this._hudBox.visible = false;
+            this._expandedWrapper.remove_all_transitions();
+            this._expandedWrapper.visible = false;
+
+            this._hub.open(this._pill);
+            this._hub.actor.opacity = 0;
+            this._hub.actor.visible = true;
+            this._applyPillGeometry('hub', true);
+            this._hub.actor.ease({
+                opacity: 255,
+                duration: EXPAND_ANIMATION_MS,
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            });
+        } else {
+            this._pill.remove_style_class_name('pilly-hub-open');
+            this._hub.close();
+            this._hub.actor.remove_all_transitions();
+            this._hub.actor.visible = false;
+            this._updateCompactIdleMode();
+            if (!this._hudBox?.visible)
+                this._idleLayer.visible = true;
+            this._applyPillGeometry('compact', true);
+        }
+
+        this._syncMediaTick();
+        this._syncWaveformCapture();
+    }
+
     _onScrollEvent(event) {
-        if (!this._isExpanded)
+        if (!this._isExpanded || this._isHubOpen)
             return Clutter.EVENT_PROPAGATE;
 
         const pages = this._availablePages();
@@ -1022,7 +1116,7 @@ export default class PillyExtension extends Extension {
     }
 
     _onHoverChanged() {
-        if (!this._pill)
+        if (!this._pill || this._isHubOpen)
             return;
 
         if (this._hoverLeaveTimeoutId) {
@@ -1064,7 +1158,7 @@ export default class PillyExtension extends Extension {
             this._idleLayer.visible = false;
             this._expandedWrapper.opacity = 0;
             this._expandedWrapper.visible = true;
-            this._applyPillGeometry(true, true);
+            this._applyPillGeometry('expanded', true);
             this._expandedWrapper.ease({
                 opacity: 255,
                 duration: EXPAND_ANIMATION_MS,
@@ -1077,7 +1171,7 @@ export default class PillyExtension extends Extension {
             this._updateCompactIdleMode();
             if (!this._hudBox?.visible)
                 this._idleLayer.visible = true;
-            this._applyPillGeometry(false, true);
+            this._applyPillGeometry('compact', true);
         }
 
         this._syncMediaTick();
@@ -1087,7 +1181,7 @@ export default class PillyExtension extends Extension {
     // --- Compact Action HUD ---
 
     _showHud({icon, label, tone = 'sky', level = null}) {
-        if (!this._pill || !this._hudBox || !this._idleLayer)
+        if (!this._pill || !this._hudBox || !this._idleLayer || this._isHubOpen)
             return;
 
         if (this._hudTimeoutId) {
@@ -1211,6 +1305,8 @@ export default class PillyExtension extends Extension {
             this._clockLabel.x_align = Clutter.ActorAlign.CENTER;
             this._clockIdleBox.remove_style_class_name('pilly-charging');
         }
+
+        this._hub?.updateBattery();
     }
 
     _drawBatteryRing(area) {
@@ -1392,9 +1488,11 @@ export default class PillyExtension extends Extension {
                     : Gio.ThemedIcon.new_from_names(meta.fallback);
             }
         }
+
+        this._hub?.updateClock();
     }
 
-    _applyPillGeometry(expanded, animate) {
+    _applyPillGeometry(mode, animate) {
         if (!this._pill)
             return;
 
@@ -1403,12 +1501,18 @@ export default class PillyExtension extends Extension {
             return;
 
         const scaleFactor = St.ThemeContext.get_for_stage(global.stage).scale_factor;
-        const targetWidth = Math.round(
-            (expanded ? EXPANDED_WIDTH_PX : COMPACT_WIDTH_PX) * scaleFactor
-        );
-        const targetHeight = Math.round(
-            (expanded ? EXPANDED_HEIGHT_PX : COMPACT_HEIGHT_PX) * scaleFactor
-        );
+        let logicalW = COMPACT_WIDTH_PX;
+        let logicalH = COMPACT_HEIGHT_PX;
+        if (mode === 'expanded') {
+            logicalW = EXPANDED_WIDTH_PX;
+            logicalH = EXPANDED_HEIGHT_PX;
+        } else if (mode === 'hub') {
+            logicalW = Math.min(HUB_WIDTH_PX, Math.max(480, Math.floor(monitor.width / scaleFactor) - 32));
+            logicalH = Math.min(HUB_HEIGHT_PX, Math.max(300, Math.floor(monitor.height / scaleFactor) - 64));
+        }
+
+        const targetWidth = Math.round(logicalW * scaleFactor);
+        const targetHeight = Math.round(logicalH * scaleFactor);
         const gap = Math.round(TOP_GAP_PX * scaleFactor);
 
         const targetX = Math.round(monitor.x + (monitor.width - targetWidth) / 2);
